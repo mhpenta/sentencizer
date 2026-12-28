@@ -554,12 +554,12 @@ var (
 	// Rubular: http://rubular.com/r/mQ8Es9bxtk
 	continuousPunctuationRegex = regexp.MustCompile(`(\S)([!?]){3,}(\s|\z|$)`)
 	// Rubular: http://rubular.com/r/NqCqv372Ix
-	quotationAtEndOfSentenceRegex = regexp.MustCompile(`[!?.-]["'“”]\s[A-Z]`)
+	quotationAtEndOfSentenceRegex = regexp.MustCompile(`([!?.-]["'’“”])\s([A-Z])`)
 
 	QuotationAtEndOfSentenceHebrewRegex = regexp.MustCompile(`([!?\.]["»])\s+(\p{Hebrew})`)
 
 	// Rubular: http://rubular.com/r/JMjlZHAT4g
-	splitSpaceQuotationAtEndOfSentenceRule = rule.NewRule(regexp.MustCompile(`([!?.-]["'“”])\s([A-Z])`), "$1\r$2")
+	splitSpaceQuotationAtEndOfSentenceRule = rule.NewRule(quotationAtEndOfSentenceRegex, "$1\r$2")
 	// https://rubular.com/r/UkumQaILKbkeyc
 	// https://github.com/diasks2/pragmatic_segmenter/commit/d9ec1a352aff92b91e2e572c30bb9561eb42c703
 	// pySBD: (?<=[^\d\s])(\.|∯)((\[(\d{1,3},?\s?-?\s?)*\b\d{1,3}\])+|...)(\s)(?=[A-Z])
