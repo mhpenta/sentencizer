@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/sentencizer/sentencizer/internal/processor"
 )
@@ -56,52 +58,76 @@ func (a AbbreviationReplacer) ReplaceMultiPeriodAbbreviations(text string) strin
 
 func (a AbbreviationReplacer) SearchForAbbreviationsInString(text string) string {
 	lowered := strings.ToLower(text)
+	// Case-insensitive regexps also match letters like ſ in place of s.
+	folded := strings.Map(func(r rune) rune {
+		if r < utf8.RuneSelf {
+			return r
+		}
+		return unicode.ToLower(unicode.ToUpper(r))
+	}, lowered)
 	for _, abbr := range a.cfg.Abbreviation.Abbreviations {
 		stripped := strings.TrimSpace(abbr)
 		if !strings.Contains(lowered, stripped) {
 			continue
 		}
 
-		re := regexp.MustCompile(fmt.Sprintf(`(?i)(^|\s|\r|\n)%s`, stripped))
+		// Even a missed replacement can trim leading spaces.
+		if !strings.HasPrefix(text, " ") && !strings.Contains(folded, stripped+".") {
+			continue
+		}
+
+		escaped := regexp.QuoteMeta(stripped)
+		// A shorter abbreviation may have already protected an internal period.
+		pattern := strings.ReplaceAll(escaped, `\.`, `[.∯]`)
+		re := regexp.MustCompile(fmt.Sprintf(`(?i)(^|\s)%s`, pattern))
 		matches := re.FindAllString(text, -1)
 		if len(matches) == 0 {
 			continue
 		}
 
-		escaped := regexp.QuoteMeta(stripped)
 		reNextWord := regexp.MustCompile(fmt.Sprintf(`(?i)%s[ ](.{1})`, escaped))
 		nextWordMatches := reNextWord.FindAllStringSubmatch(text, -1)
+		unchanged := make(map[string]bool)
 		for i, match := range matches {
-			text = a.ScanForReplacements(text, match, i, nextWordMatches)
+			key := strings.TrimSpace(match)
+			if unchanged[key] {
+				continue
+			}
+			next, scanned := a.ScanForReplacements(text, key, i, nextWordMatches)
+			if next != text {
+				text = next
+				unchanged = make(map[string]bool)
+			} else if scanned {
+				unchanged[key] = true
+			}
 		}
 	}
 	return text
 }
 
-func (a AbbreviationReplacer) ScanForReplacements(text, am string, i int, nextWordMatches [][]string) string {
-	var char string
-	if len(nextWordMatches) > i && len(nextWordMatches[i]) > 1 {
-		char = nextWordMatches[i][1]
+// An uppercase next word skips one occurrence without scanning the line.
+func (a AbbreviationReplacer) ScanForReplacements(text, abbr string, i int, nextWordMatches [][]string) (string, bool) {
+	lower := strings.ToLower(abbr)
+	if a.cfg.Abbreviation.IsPrePositive(lower) {
+		return a.ReplacePrePositiveAbbr(text, abbr), true
 	}
-	upper := char != "" && strings.ToUpper(char) == char
-	loweredMatch := strings.ToLower(strings.TrimSpace(am))
-	if !upper || a.cfg.Abbreviation.IsPrePositive(loweredMatch) {
-		if a.cfg.Abbreviation.IsPrePositive(loweredMatch) {
-			text = a.ReplacePrePositiveAbbr(text, am)
-		} else if a.cfg.Abbreviation.IsNumber(loweredMatch) {
-			text = a.ReplacePreNumberAbbr(text, am)
-		} else {
-			text = a.ReplacePeriodOfAbbr(text, am)
+	if i < len(nextWordMatches) {
+		char := nextWordMatches[i][1]
+		if strings.ToUpper(char) == char {
+			return text, false
 		}
 	}
-	return text
+	if a.cfg.Abbreviation.IsNumber(lower) {
+		return a.ReplacePreNumberAbbr(text, abbr), true
+	}
+	return a.ReplacePeriodOfAbbr(text, abbr), true
 }
 
 func (a AbbreviationReplacer) ReplacePrePositiveAbbr(text, abbr string) string {
 	// prepend a space to avoid needing another regex for start of string
 	text = " " + text
-	stripped := strings.TrimSpace(abbr)
-	re := regexp.MustCompile(fmt.Sprintf(`(?i)(\s%s)\.(\s|:\d+)`, stripped))
+	escaped := regexp.QuoteMeta(strings.TrimSpace(abbr))
+	re := regexp.MustCompile(fmt.Sprintf(`(?i)(\s%s)\.(\s|:\d+)`, escaped))
 	text = re.ReplaceAllString(text, "$1∯$2")
 	return strings.TrimLeft(text, " ")
 }
@@ -109,8 +135,8 @@ func (a AbbreviationReplacer) ReplacePrePositiveAbbr(text, abbr string) string {
 func (a AbbreviationReplacer) ReplacePreNumberAbbr(text, abbr string) string {
 	// prepend a space to avoid needing another regex for start of string
 	text = " " + text
-	stripped := strings.TrimSpace(abbr)
-	re := regexp.MustCompile(fmt.Sprintf(`(?i)(\s%s)\.(\s\d|\s+\()`, stripped))
+	escaped := regexp.QuoteMeta(strings.TrimSpace(abbr))
+	re := regexp.MustCompile(fmt.Sprintf(`(?i)(\s%s)\.(\s\d|\s+\()`, escaped))
 	text = re.ReplaceAllString(text, "$1∯$2")[1:]
 	return strings.TrimLeft(text, " ")
 }
@@ -121,8 +147,8 @@ func (a AbbreviationReplacer) ReplacePeriodOfAbbr(text, abbr string) string {
 	}
 	// prepend a space to avoid needing another regex for start of string
 	text = " " + text
-	stripped := strings.TrimSpace(abbr)
-	re := regexp.MustCompile(fmt.Sprintf(`(\s%s)\.((\.|\:|-|\?|,)|(\s([a-z]|I\s|I'm|I'll|\d|\()))`, stripped))
+	escaped := regexp.QuoteMeta(strings.TrimSpace(abbr))
+	re := regexp.MustCompile(fmt.Sprintf(`(\s%s)\.((\.|\:|-|\?|,)|(\s([a-z]|I\s|I'm|I'll|\d|\()))`, escaped))
 	text = re.ReplaceAllString(text, "$1∯$2")[1:]
 	return strings.TrimLeft(text, " ")
 }

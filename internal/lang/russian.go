@@ -19,13 +19,7 @@ func newRussian() *processor.Config {
 }
 
 func replacePeriodOfAbbrRu(text, abbr string) string {
-	var (
-		re1 = regexp.MustCompile(fmt.Sprintf(`(\s%s)\.`, strings.TrimSpace(abbr)))
-		re2 = regexp.MustCompile(fmt.Sprintf(`(\A%s)\.`, strings.TrimSpace(abbr)))
-		re3 = regexp.MustCompile(fmt.Sprintf(`(^%s)\.`, strings.TrimSpace(abbr)))
-	)
-	text = re1.ReplaceAllString(text, "$1∯")
-	text = re2.ReplaceAllString(text, "$1∯")
-	text = re3.ReplaceAllString(text, "$1∯")
-	return text
+	escaped := regexp.QuoteMeta(strings.TrimSpace(abbr))
+	re := regexp.MustCompile(fmt.Sprintf(`((?:^|\s)%s)\.`, escaped))
+	return re.ReplaceAllString(text, "$1∯")
 }
