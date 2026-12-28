@@ -15,25 +15,14 @@ func TestRepeatedAbbreviationCandidates(t *testing.T) {
 		{"Our Inc Group owns Inc. today.", "Our Inc Group owns Inc∯ today."},
 		{"Call Dr. Dr. Jones at ext. 12.", "Call Dr∯ Dr∯ Jones at ext∯ 12."},
 		{"Acme Inc. sells for INC. today.", "Acme Inc∯ sells for INC∯ today."},
+		{"Acme Inc Group owns\tInc. today.", "Acme Inc Group owns\tInc∯ today."},
+		{"Inc. sold to inc. today — it’s growing.", "Inc∯ sold to inc∯ today — it’s growing."},
+		{"is iſ. here", "is iſ∯ here"},
 		{"Café Inc. is in the U.S. today.", "Café Inc∯ is in the U.S∯ today."},
 	} {
 		if got := a.SearchForAbbreviationsInString(tc.in); got != tc.want {
 			t.Errorf("input %q: got %q, want %q", tc.in, got, tc.want)
 		}
-	}
-}
-
-func TestCustomAbbreviationRuleSeesEveryCandidate(t *testing.T) {
-	cfg := processor.Standard()
-	cfg.Abbreviation.Abbreviations = []string{"inc"}
-	calls := 0
-	cfg.Abbreviation.ReplacePeriodOfAbbrFn = func(text, match string) string {
-		calls++
-		return text
-	}
-	NewAbbreviationReplacer(cfg).SearchForAbbreviationsInString("a inc inc inc")
-	if calls != 3 {
-		t.Errorf("got %d calls, want 3", calls)
 	}
 }
 

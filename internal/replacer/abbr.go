@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/sentencizer/sentencizer/internal/processor"
@@ -57,11 +58,11 @@ func (a AbbreviationReplacer) ReplaceMultiPeriodAbbreviations(text string) strin
 
 func (a AbbreviationReplacer) SearchForAbbreviationsInString(text string) string {
 	lowered := strings.ToLower(text)
-	// Ordinary words such as "is" and prefixes such as "p" are very
-	// common. A literal abbreviation can only replace a following period.
-	// Keep the original path for Unicode case folding and custom rules.
-	builtIn := a.cfg.Abbreviation.ReplacePeriodOfAbbrFn == nil
-	ascii := strings.IndexFunc(text, func(r rune) bool { return r >= utf8.RuneSelf }) < 0
+	// Unicode punctuation is safe here. Case-folding letters like ſ can
+	// match an ASCII abbreviation even when its lowercase spelling differs.
+	literalSafe := strings.IndexFunc(text, func(r rune) bool {
+		return r >= utf8.RuneSelf && unicode.SimpleFold(r) != r
+	}) < 0
 	for _, abbr := range a.cfg.Abbreviation.Abbreviations {
 		stripped := strings.TrimSpace(abbr)
 		if !strings.Contains(lowered, stripped) {
@@ -70,7 +71,7 @@ func (a AbbreviationReplacer) SearchForAbbreviationsInString(text string) string
 
 		escaped := regexp.QuoteMeta(stripped)
 		// The replacement routines also trim leading spaces, even on a miss.
-		if builtIn && ascii && escaped == stripped && !strings.HasPrefix(text, " ") &&
+		if literalSafe && escaped == stripped && !strings.HasPrefix(text, " ") &&
 			!strings.Contains(lowered, stripped+".") {
 			continue
 		}
@@ -82,40 +83,42 @@ func (a AbbreviationReplacer) SearchForAbbreviationsInString(text string) string
 
 		reNextWord := regexp.MustCompile(fmt.Sprintf(`(?i)%s[ ](.{1})`, escaped))
 		nextWordMatches := reNextWord.FindAllStringSubmatch(text, -1)
-		// Each replacement scans the entire line. Once it makes no change,
-		// another identical scan is redundant until a different rule edits
-		// the line. An uppercase next word skips only that occurrence.
+		// Each scan covers the whole line. A miss is reusable until an edit.
 		unchanged := make(map[string]bool)
 		for i, match := range matches {
-			if unchanged[match] {
+			key := strings.TrimSpace(match)
+			if unchanged[key] {
 				continue
 			}
-			lower := strings.ToLower(strings.TrimSpace(match))
-			prePositive := a.cfg.Abbreviation.IsPrePositive(lower)
-			if !prePositive && i < len(nextWordMatches) {
-				char := nextWordMatches[i][1]
-				if strings.ToUpper(char) == char {
-					continue
-				}
-			}
-			var next string
-			switch {
-			case prePositive:
-				next = a.ReplacePrePositiveAbbr(text, match)
-			case a.cfg.Abbreviation.IsNumber(lower):
-				next = a.ReplacePreNumberAbbr(text, match)
-			default:
-				next = a.ReplacePeriodOfAbbr(text, match)
-			}
+			next, scanned := a.ScanForReplacements(text, key, i, nextWordMatches)
 			if next != text {
 				text = next
 				unchanged = make(map[string]bool)
-			} else if builtIn {
-				unchanged[match] = true
+			} else if scanned {
+				unchanged[key] = true
 			}
 		}
 	}
 	return text
+}
+
+// ScanForReplacements reports whether it scanned the line. An uppercase
+// next word can skip one occurrence without ruling out a later match.
+func (a AbbreviationReplacer) ScanForReplacements(text, abbr string, i int, nextWordMatches [][]string) (string, bool) {
+	lower := strings.ToLower(abbr)
+	if a.cfg.Abbreviation.IsPrePositive(lower) {
+		return a.ReplacePrePositiveAbbr(text, abbr), true
+	}
+	if i < len(nextWordMatches) && len(nextWordMatches[i]) > 1 {
+		char := nextWordMatches[i][1]
+		if char != "" && strings.ToUpper(char) == char {
+			return text, false
+		}
+	}
+	if a.cfg.Abbreviation.IsNumber(lower) {
+		return a.ReplacePreNumberAbbr(text, abbr), true
+	}
+	return a.ReplacePeriodOfAbbr(text, abbr), true
 }
 
 func (a AbbreviationReplacer) ReplacePrePositiveAbbr(text, abbr string) string {

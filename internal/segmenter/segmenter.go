@@ -68,12 +68,10 @@ func (sg *Segmenter) sentencesWithCharSpans(sentences []string, original string)
 	return spans
 }
 
-// sentenceSpan finds the first match whose end is strictly after the previous
-// span. The offsets include trailing ASCII whitespace, as in the original regex.
+// sentenceSpan finds the first match ending after the previous span.
 func sentenceSpan(original, sent string, after int, validUTF8 bool) (TextSpan, bool) {
 	if validUTF8 && sent != "" && utf8.ValidString(sent) {
-		// The previous span includes all following whitespace. Any match
-		// extending beyond it must start at or after this byte.
+		// Only the last len(sent)-1 bytes of the previous span can overlap.
 		from := after - len(sent) + 1
 		if from < 0 {
 			from = 0
@@ -88,8 +86,7 @@ func sentenceSpan(original, sent string, after int, validUTF8 bool) (TextSpan, b
 			return TextSpan{Start: start, End: len(original) - len(tail), Sentence: sent}, true
 		}
 	}
-	// Overlaps depend on the regex engine's earlier non-overlapping
-	// matches. Preserve those semantics, including empty or invalid input.
+	// Overlap resolution depends on earlier regex matches.
 	re := regexp.MustCompile(regexp.QuoteMeta(sent) + `\s*`)
 	for _, match := range re.FindAllStringIndex(original, -1) {
 		if match[1] > after {
