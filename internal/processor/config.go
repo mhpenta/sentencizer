@@ -16,7 +16,9 @@ type Abbreviation struct {
 	Abbreviations                   []string
 	PrePositiveAbbreviations        []string
 	NumberAbbreviations             []string
-	ReplacePeriodOfAbbrFn           func(text, abbr string) string
+
+	// Replacements must be deterministic. Identical scans may be skipped.
+	ReplacePeriodOfAbbrFn func(text, abbr string) string
 }
 
 func (a Abbreviation) IsPrePositive(abbr string) bool {
